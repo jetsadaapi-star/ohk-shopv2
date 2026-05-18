@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm -v)",
+      "Read(//d/jetsada/**)",
+      "Bash(npx --yes create-next-app@latest ohk-shop --typescript --tailwind --app --src-dir --eslint --import-alias \"@/*\" --use-npm --no-turbopack --skip-install --yes)"
+    ]
+  }
+}
