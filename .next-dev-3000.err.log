@@ -1,0 +1,13 @@
+⨯ TypeError: Cannot read properties of null (reading 'user')
+    at SellerDashboard (src\app\seller\page.tsx:14:32)
+  12 |   const session = await auth();
+  13 |   const shop = await prisma.shop.findUnique({
+> 14 |     where: { ownerId: session!.user.id },
+     |                                ^
+  15 |     include: {
+  16 |       wallet: true,
+  17 |       _count: { select: { products: true } }, {
+  digest: '3518386788'
+}
+⚠ Fast Refresh had to perform a full reload when ./node_modules/next/dist/client/image-component.js changed. Read more: https://nextjs.org/docs/messages/fast-refresh-reload
+⚠ Fast Refresh had to perform a full reload when ./node_modules/next/dist/client/image-component.js changed. Read more: https://nextjs.org/docs/messages/fast-refresh-reload

@@ -1,26 +1,37 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+@source "./";
+@source "../components";
+@source "../lib";
+@source "../trpc";
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-thai);
+  /* โทนสีหลักของระบบ — ส้มเข้ม */
+  --color-brand: #ea580c;
+  --color-brand-dark: #c2410c;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html,
+body {
+  font-family: var(--font-thai), system-ui, sans-serif;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background:
+    linear-gradient(180deg, #fff7ed 0%, #f8fafc 34%, #ffffff 100%);
+}
+
+::selection {
+  background: #fed7aa;
+  color: #7c2d12;
+}
+
+/* ซ่อน scrollbar สำหรับแถวเลื่อนแนวนอน */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }

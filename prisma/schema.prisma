@@ -1,0 +1,820 @@
+// OHK SHOP — O-TOP ฮักกาฬสินธุ์ : Multi-vendor marketplace
+// Prisma schema — ดูคำอธิบายแต่ละกลุ่มในแผน shopee-logical-sundae.md
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// ผู้ใช้ & สิทธิ์
+// ============================================================
+enum Role {
+  CUSTOMER
+  SELLER
+  ADMIN
+  STAFF
+}
+
+model User {
+  id            String    @id @default(cuid())
+  phone         String?   @unique // เบอร์โทร (ใช้ login + OTP)
+  email         String?   @unique
+  passwordHash  String?
+  name          String
+  avatarUrl     String?
+  role          Role      @default(CUSTOMER)
+  emailVerified DateTime?
+  phoneVerified DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  addresses     Address[]
+  shop          Shop?
+  carts         Cart[]
+  orders        Order[]
+  wallet        Wallet?
+  reviews       Review[]
+  wishlist      Wishlist[]
+  notifications Notification[]
+  videoClips    VideoClip[]
+  liveStreams   LiveStream[]
+  pointAccount  PointAccount?
+  referralCode  Referral?      @relation("Referrer")
+  referredBy    ReferralUse?   @relation("ReferredUser")
+  sessions      Session[]
+  accounts      Account[]
+
+  @@index([role])
+}
+
+// --- Auth.js adapter models ---
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model Address {
+  id        String  @id @default(cuid())
+  userId    String
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  label     String  @default("บ้าน")
+  recipient String
+  phone     String
+  line1     String
+  zoneId    String?
+  zone      Zone?   @relation(fields: [zoneId], references: [id])
+  subdistrict String?
+  postcode  String
+  isDefault Boolean @default(false)
+}
+
+// ============================================================
+// โซน/พื้นที่ — อำเภอในจังหวัดกาฬสินธุ์
+// ============================================================
+model Zone {
+  id        String    @id @default(cuid())
+  name      String    @unique // ชื่ออำเภอ
+  slug      String    @unique
+  imageUrl  String?
+  sortOrder Int       @default(0)
+  shops     Shop[]
+  addresses Address[]
+}
+
+// ============================================================
+// ร้านค้า
+// ============================================================
+enum ShopStatus {
+  PENDING   // รออนุมัติ
+  APPROVED  // เปิดขายได้
+  SUSPENDED // ถูกระงับ
+  REJECTED
+}
+
+model Shop {
+  id           String     @id @default(cuid())
+  ownerId      String     @unique
+  owner        User       @relation(fields: [ownerId], references: [id])
+  name         String
+  slug         String     @unique
+  description  String?
+  logoUrl      String?
+  coverUrl     String?
+  zoneId       String
+  zone         Zone       @relation(fields: [zoneId], references: [id])
+  status       ShopStatus @default(PENDING)
+  isOtopCertified Boolean @default(false) // ป้ายรับรอง OTOP
+  ratingAvg    Float      @default(0)
+  ratingCount  Int        @default(0)
+  // KYC
+  kycIdCard    String?    // เลขบัตรประชาชนเจ้าของร้าน
+  kycDocUrl    String?
+  kycVerifiedAt DateTime?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  products     Product[]
+  subOrders    SubOrder[]
+  wallet       Wallet?
+  withdrawals  Withdrawal[]
+  payoutAccounts ShopPayoutAccount[]
+
+  @@index([zoneId])
+  @@index([status])
+}
+
+// ============================================================
+// หมวดหมู่ & สินค้า
+// ============================================================
+model Category {
+  id        String     @id @default(cuid())
+  name      String
+  slug      String     @unique
+  iconName  String?    // ชื่อ icon จาก lucide
+  parentId  String?
+  parent    Category?  @relation("CategoryTree", fields: [parentId], references: [id])
+  children  Category[] @relation("CategoryTree")
+  sortOrder Int        @default(0)
+  products  Product[]
+}
+
+enum ProductStatus {
+  DRAFT
+  ACTIVE
+  HIDDEN
+  OUT_OF_STOCK
+}
+
+enum ProductApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum InventoryMovementType {
+  RESTOCK
+  ADJUSTMENT
+  SALE
+  RETURN
+  DAMAGE
+}
+
+model Product {
+  id          String        @id @default(cuid())
+  shopId      String
+  shop        Shop          @relation(fields: [shopId], references: [id])
+  categoryId  String
+  category    Category      @relation(fields: [categoryId], references: [id])
+  name        String
+  slug        String        @unique
+  description String
+  status      ProductStatus @default(DRAFT)
+  approvalStatus ProductApprovalStatus @default(APPROVED)
+  submittedAt DateTime?
+  reviewedAt  DateTime?
+  reviewedBy  String?
+  sku         String?
+  barcode     String?
+  gtin        String?
+  brand       String?
+  model       String?
+  unit        String        @default("ชิ้น")
+  seoTitle    String?
+  seoDescription String?
+  weightGram  Int?
+  lengthCm    Float?
+  widthCm     Float?
+  heightCm    Float?
+  lowStockThreshold Int @default(0)
+  publishStartsAt DateTime?
+  publishEndsAt   DateTime?
+  basePrice   Int           // ราคาฐาน (สตางค์)
+  stock       Int           @default(0)
+  costPrice   Int           @default(0)
+  listPrice   Int?
+  taxRatePct  Float         @default(0)
+  discountType String?
+  discountValue Int?
+  discountStartsAt DateTime?
+  discountEndsAt DateTime?
+  ratingAvg   Float         @default(0)
+  ratingCount Int           @default(0)
+  soldCount   Int           @default(0)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  images      ProductImage[]
+  variants    ProductVariant[]
+  attributes  ProductAttributeValue[]
+  inventoryMovements InventoryMovement[]
+  cartItems   CartItem[]
+  orderItems  OrderItem[]
+  reviews     Review[]
+  wishlist    Wishlist[]
+  clipProducts ClipProduct[]
+  liveProducts LiveProduct[]
+
+  @@index([shopId])
+  @@index([categoryId])
+  @@index([status])
+  @@index([approvalStatus])
+  @@index([sku])
+  @@index([barcode])
+  @@index([gtin])
+}
+
+model ProductImage {
+  id        String  @id @default(cuid())
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  url       String
+  sortOrder Int     @default(0)
+  isCover   Boolean @default(false)
+}
+
+model ProductVariant {
+  id        String      @id @default(cuid())
+  productId String
+  product   Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  name      String      // เช่น "ไซส์ M / สีแดง"
+  sku       String?
+  costPrice Int         @default(0)
+  price     Int         // สตางค์
+  listPrice Int?
+  taxRatePct Float?
+  stock     Int         @default(0)
+  cartItems CartItem[]
+  orderItems OrderItem[]
+  inventoryMovements InventoryMovement[]
+}
+
+model ProductAttributeDefinition {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  createdAt DateTime @default(now())
+  values    ProductAttributeValue[]
+}
+
+model ProductAttributeValue {
+  id           String   @id @default(cuid())
+  productId    String
+  product      Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  definitionId String
+  definition   ProductAttributeDefinition @relation(fields: [definitionId], references: [id])
+  value        String
+
+  @@unique([productId, definitionId])
+  @@index([definitionId])
+}
+
+model InventoryMovement {
+  id           String   @id @default(cuid())
+  productId    String
+  product      Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  variantId    String?
+  variant      ProductVariant? @relation(fields: [variantId], references: [id])
+  type         InventoryMovementType
+  quantity     Int
+  balanceAfter Int
+  note         String?
+  actorId      String?
+  createdAt    DateTime @default(now())
+
+  @@index([productId, createdAt])
+  @@index([variantId])
+}
+
+// ============================================================
+// ตะกร้า
+// ============================================================
+model Cart {
+  id     String     @id @default(cuid())
+  userId String
+  user   User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items  CartItem[]
+  updatedAt DateTime @updatedAt
+}
+
+model CartItem {
+  id        String          @id @default(cuid())
+  cartId    String
+  cart      Cart            @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product         @relation(fields: [productId], references: [id])
+  variantId String?
+  variant   ProductVariant? @relation(fields: [variantId], references: [id])
+  quantity  Int             @default(1)
+  // ที่มา (สำหรับคอมมิชชั่น): มาจากคลิป/ไลฟ์ไหน
+  sourceClipId String?
+  sourceLiveId String?
+}
+
+// ============================================================
+// คำสั่งซื้อ
+// ============================================================
+enum OrderStatus {
+  PENDING_PAYMENT // รอชำระเงิน
+  PAID            // ชำระแล้ว (ยืนยันสลิป)
+  PROCESSING      // ร้านกำลังจัดเตรียม
+  SHIPPED         // จัดส่งแล้ว
+  COMPLETED       // สำเร็จ
+  CANCELLED
+  REFUNDED
+}
+
+model Order {
+  id          String      @id @default(cuid())
+  orderNo     String      @unique
+  userId      String
+  user        User        @relation(fields: [userId], references: [id])
+  status      OrderStatus @default(PENDING_PAYMENT)
+  subtotal    Int         // รวมสินค้า (สตางค์)
+  shippingFee Int         @default(0)
+  discount    Int         @default(0)
+  pointUsed   Int         @default(0)
+  grandTotal  Int
+  // ที่อยู่จัดส่ง (snapshot)
+  shipRecipient String
+  shipPhone     String
+  shipAddress   String
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  subOrders   SubOrder[]
+  payment     Payment?
+
+  @@index([userId])
+  @@index([status])
+}
+
+// SubOrder = ส่วนของออเดอร์แยกตามร้าน
+model SubOrder {
+  id          String      @id @default(cuid())
+  orderId     String
+  order       Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  shopId      String
+  shop        Shop        @relation(fields: [shopId], references: [id])
+  status      OrderStatus @default(PENDING_PAYMENT)
+  subtotal    Int
+  shippingFee Int         @default(0)
+  commission  Int         @default(0) // ค่าคอมที่หักจากร้าน
+  payoutAmount Int        @default(0) // เงินที่ร้านจะได้รับ
+  payoutReleased Boolean  @default(false)
+  items       OrderItem[]
+  shipment    Shipment?
+
+  @@index([shopId])
+}
+
+model OrderItem {
+  id          String          @id @default(cuid())
+  subOrderId  String
+  subOrder    SubOrder        @relation(fields: [subOrderId], references: [id], onDelete: Cascade)
+  productId   String
+  product     Product         @relation(fields: [productId], references: [id])
+  variantId   String?
+  variant     ProductVariant? @relation(fields: [variantId], references: [id])
+  productName String          // snapshot
+  unitPrice   Int
+  quantity    Int
+  // ที่มาเพื่อคำนวณคอมมิชชั่น
+  sourceClipId String?
+  sourceLiveId String?
+  commissions CommissionTransaction[]
+}
+
+enum ShipmentStatus {
+  PREPARING
+  PICKED_UP
+  IN_TRANSIT
+  DELIVERED
+  FAILED
+}
+
+model Shipment {
+  id         String         @id @default(cuid())
+  subOrderId String         @unique
+  subOrder   SubOrder       @relation(fields: [subOrderId], references: [id], onDelete: Cascade)
+  carrier    String?        // Flash / J&T / ไปรษณีย์ไทย
+  trackingNo String?
+  status     ShipmentStatus @default(PREPARING)
+  shippedAt  DateTime?
+  deliveredAt DateTime?
+}
+
+// ============================================================
+// การเงิน — บัญชีกลาง / กระเป๋าเงิน / ledger
+// ============================================================
+enum PaymentStatus {
+  AWAITING_SLIP   // รออัปสลิป
+  UNDER_REVIEW    // รอแอดมินยืนยัน
+  CONFIRMED       // ยืนยันแล้ว
+  REJECTED
+}
+
+model Payment {
+  id          String        @id @default(cuid())
+  orderId     String        @unique
+  order       Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  amount      Int
+  promptpayQr String?       // payload QR ที่สร้างให้ลูกค้า
+  status      PaymentStatus @default(AWAITING_SLIP)
+  createdAt   DateTime      @default(now())
+  confirmedAt DateTime?
+  confirmedBy String?       // admin userId
+  slips       PaymentSlip[]
+}
+
+model PaymentSlip {
+  id          String   @id @default(cuid())
+  paymentId   String
+  payment     Payment  @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  imageUrl    String
+  // ผลตรวจจาก EasySlip
+  slipAmount  Int?
+  slipRef     String?
+  slipDate    DateTime?
+  autoVerified Boolean @default(false)
+  createdAt   DateTime @default(now())
+}
+
+// กระเป๋าเงิน — ของร้านค้า หรือ ของผู้ใช้ (คอมมิชชั่น/เชิญเพื่อน)
+model Wallet {
+  id        String   @id @default(cuid())
+  userId    String?  @unique
+  user      User?    @relation(fields: [userId], references: [id])
+  shopId    String?  @unique
+  shop      Shop?    @relation(fields: [shopId], references: [id])
+  balance   Int      @default(0) // ยอดถอนได้ (สตางค์)
+  pending   Int      @default(0) // ยอดรอปล่อย
+  createdAt DateTime @default(now())
+  transactions WalletTransaction[]
+}
+
+enum WalletTxType {
+  SALE_INCOME      // รายได้จากการขาย
+  COMMISSION       // ค่าคอมมิชชั่น
+  REFERRAL_REWARD  // รางวัลเชิญเพื่อน
+  WITHDRAWAL       // ถอนเงิน
+  REFUND           // คืนเงิน
+  ADJUSTMENT       // ปรับโดยแอดมิน
+}
+
+// Ledger — ทุกการเคลื่อนไหวเงิน (ไม่แก้ balance ตรง ๆ)
+model WalletTransaction {
+  id          String       @id @default(cuid())
+  walletId    String
+  wallet      Wallet       @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  type        WalletTxType
+  amount      Int          // + เข้า / - ออก (สตางค์)
+  balanceAfter Int
+  refType     String?      // เช่น "SubOrder", "Withdrawal"
+  refId       String?
+  note        String?
+  createdAt   DateTime     @default(now())
+
+  @@index([walletId])
+}
+
+enum WithdrawalStatus {
+  REQUESTED
+  APPROVED
+  PAID
+  REJECTED
+}
+
+model Withdrawal {
+  id          String           @id @default(cuid())
+  shopId      String
+  shop        Shop             @relation(fields: [shopId], references: [id])
+  amount      Int
+  bankName    String
+  bankAccount String
+  bankAccName String
+  status      WithdrawalStatus @default(REQUESTED)
+  proofUrl    String?          // หลักฐานการโอน
+  note        String?
+  requestedAt DateTime         @default(now())
+  processedAt DateTime?
+  processedBy String?
+
+  @@index([shopId])
+  @@index([status])
+}
+
+model ShopPayoutAccount {
+  id          String   @id @default(cuid())
+  shopId      String
+  shop        Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  bankName    String
+  bankAccount String
+  bankAccName String
+  label       String?
+  isDefault   Boolean  @default(false)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([shopId, isActive])
+  @@index([shopId, isDefault])
+}
+
+// ============================================================
+// คอมมิชชั่น
+// ============================================================
+model CommissionRule {
+  id         String   @id @default(cuid())
+  name       String
+  // ขอบเขต: ทั้งระบบ / หมวด / ร้าน
+  scope      String   @default("GLOBAL") // GLOBAL | CATEGORY | SHOP
+  refId      String?
+  ratePct    Float    // % ของยอดขาย
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+}
+
+model CommissionTransaction {
+  id          String   @id @default(cuid())
+  orderItemId String
+  orderItem   OrderItem @relation(fields: [orderItemId], references: [id])
+  earnerId    String   // userId ผู้ได้รับค่าคอม (เจ้าของคลิป/ไลฟ์)
+  amount      Int
+  ratePct     Float
+  status      String   @default("PENDING") // PENDING | RELEASED
+  createdAt   DateTime @default(now())
+
+  @@index([earnerId])
+}
+
+// ============================================================
+// คลิปสั้น & Live ปักตะกร้า
+// ============================================================
+enum ContentStatus {
+  PROCESSING
+  PUBLISHED
+  REMOVED
+}
+
+model VideoClip {
+  id          String        @id @default(cuid())
+  authorId    String
+  author      User          @relation(fields: [authorId], references: [id])
+  caption     String?
+  streamId    String?       // Cloudflare Stream video id
+  thumbnailUrl String?
+  status      ContentStatus @default(PROCESSING)
+  viewCount   Int           @default(0)
+  likeCount   Int           @default(0)
+  createdAt   DateTime      @default(now())
+  products    ClipProduct[]
+
+  @@index([authorId])
+  @@index([status])
+}
+
+model ClipProduct {
+  id        String    @id @default(cuid())
+  clipId    String
+  clip      VideoClip @relation(fields: [clipId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product   @relation(fields: [productId], references: [id])
+  sortOrder Int       @default(0)
+}
+
+enum LiveStatus {
+  SCHEDULED
+  LIVE
+  ENDED
+}
+
+model LiveStream {
+  id           String       @id @default(cuid())
+  hostId       String
+  host         User         @relation(fields: [hostId], references: [id])
+  title        String
+  streamKey    String?      // Cloudflare Stream live input
+  playbackUrl  String?
+  status       LiveStatus   @default(SCHEDULED)
+  viewerCount  Int          @default(0)
+  scheduledAt  DateTime?
+  startedAt    DateTime?
+  endedAt      DateTime?
+  createdAt    DateTime     @default(now())
+  products     LiveProduct[]
+  chatMessages LiveChatMessage[]
+
+  @@index([hostId])
+  @@index([status])
+}
+
+model LiveProduct {
+  id           String     @id @default(cuid())
+  liveId       String
+  live         LiveStream @relation(fields: [liveId], references: [id], onDelete: Cascade)
+  productId    String
+  product      Product    @relation(fields: [productId], references: [id])
+  isPinned     Boolean    @default(false) // ปักตะกร้าอยู่ตอนนี้
+  flashPrice   Int?       // ราคาพิเศษเฉพาะไลฟ์
+  sortOrder    Int        @default(0)
+}
+
+model LiveChatMessage {
+  id        String     @id @default(cuid())
+  liveId    String
+  live      LiveStream @relation(fields: [liveId], references: [id], onDelete: Cascade)
+  userId    String
+  userName  String
+  message   String
+  createdAt DateTime   @default(now())
+
+  @@index([liveId])
+}
+
+// ============================================================
+// เชิญเพื่อน & คะแนนสะสม
+// ============================================================
+model Referral {
+  id         String       @id @default(cuid())
+  referrerId String       @unique
+  referrer   User         @relation("Referrer", fields: [referrerId], references: [id])
+  code       String       @unique
+  uses       ReferralUse[]
+  createdAt  DateTime     @default(now())
+}
+
+model ReferralUse {
+  id           String   @id @default(cuid())
+  referralId   String
+  referral     Referral @relation(fields: [referralId], references: [id])
+  referredUserId String @unique
+  referredUser User     @relation("ReferredUser", fields: [referredUserId], references: [id])
+  rewarded     Boolean  @default(false) // จ่ายรางวัลแล้วหรือยัง (เมื่อสั่งซื้อครั้งแรก)
+  createdAt    DateTime @default(now())
+}
+
+enum PointTier {
+  BRONZE
+  SILVER
+  GOLD
+  PLATINUM
+}
+
+model PointAccount {
+  id        String         @id @default(cuid())
+  userId    String         @unique
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  balance   Int            @default(0)
+  lifetime  Int            @default(0) // คะแนนสะสมตลอดชีพ (ใช้คิด tier)
+  tier      PointTier      @default(BRONZE)
+  transactions PointTransaction[]
+}
+
+model PointTransaction {
+  id        String       @id @default(cuid())
+  accountId String
+  account   PointAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  amount    Int          // + ได้รับ / - ใช้
+  reason    String       // PURCHASE | REVIEW | REFERRAL | REDEEM
+  refId     String?
+  createdAt DateTime     @default(now())
+
+  @@index([accountId])
+}
+
+// ============================================================
+// โปรโมชั่น & คูปอง & Flash Sale
+// ============================================================
+enum DiscountType {
+  PERCENT
+  FIXED
+  FREE_SHIPPING
+}
+
+model Coupon {
+  id          String       @id @default(cuid())
+  code        String       @unique
+  description String?
+  type        DiscountType
+  value       Int          // % หรือ สตางค์
+  minSpend    Int          @default(0)
+  maxDiscount Int?
+  quota       Int?         // จำนวนสิทธิ์ทั้งหมด
+  usedCount   Int          @default(0)
+  startsAt    DateTime
+  endsAt      DateTime
+  isActive    Boolean      @default(true)
+}
+
+model FlashSale {
+  id        String          @id @default(cuid())
+  name      String
+  startsAt  DateTime
+  endsAt    DateTime
+  isActive  Boolean         @default(true)
+  items     FlashSaleItem[]
+}
+
+model FlashSaleItem {
+  id          String    @id @default(cuid())
+  flashSaleId String
+  flashSale   FlashSale @relation(fields: [flashSaleId], references: [id], onDelete: Cascade)
+  productId   String
+  salePrice   Int
+  stockLimit  Int
+  soldCount   Int       @default(0)
+}
+
+// ============================================================
+// รีวิว / Wishlist / แจ้งเตือน / Audit
+// ============================================================
+model Review {
+  id        String   @id @default(cuid())
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  rating    Int      // 1-5
+  comment   String?
+  imageUrls String[]
+  createdAt DateTime @default(now())
+
+  @@unique([productId, userId])
+  @@index([productId])
+}
+
+model Wishlist {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, productId])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  body      String
+  iconName  String?
+  link      String?
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId, isRead])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String?
+  action    String
+  entity    String
+  entityId  String?
+  detail    Json?
+  createdAt DateTime @default(now())
+
+  @@index([entity, entityId])
+}
+
+// ตั้งค่าระบบ (key-value) — บัญชีกลาง, อัตราคะแนน ฯลฯ
+model Setting {
+  key   String @id
+  value Json
+}
